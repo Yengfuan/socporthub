@@ -18,6 +18,9 @@ LINKABLE_STATUSES = (
     ProposalStatus.in_review,
     ProposalStatus.submitted,
 )
+# Members may only change a proposal's planned date where they may edit its date at all
+# (linking sets the event date); admins can at any open stage above.
+MEMBER_LINKABLE_STATUSES = (ProposalStatus.draft, ProposalStatus.needs_action)
 _FINISHED_STATUSES = (ProposalStatus.finished, ProposalStatus.grading, ProposalStatus.final)
 
 

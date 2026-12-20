@@ -464,12 +464,18 @@ function renderLinkedProposals(slot, event, user, refresh) {
               : "No proposal linked yet."
         }
       </div>
-      <button class="btn btn-secondary" style="width:auto; padding:6px 14px; margin-top:6px;" data-link-proposal>${
-        linked ? "Unlink" : "Link a proposal"
-      }</button>
+      ${
+        // Members can only unlink while the proposal is still editable (the server enforces it too).
+        linked && !isAdmin && !["draft", "needs_action"].includes(linked.status)
+          ? ""
+          : `<button class="btn btn-secondary" style="width:auto; padding:6px 14px; margin-top:6px;" data-link-proposal>${
+              linked ? "Unlink" : "Link a proposal"
+            }</button>`
+      }
       <div data-link-picker></div>
     </div>`;
   const button = slot.querySelector("[data-link-proposal]");
+  if (!button) return;
   if (linked) {
     button.addEventListener("click", async () => {
       button.disabled = true;
