@@ -9,6 +9,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Integer,
+    JSON,
     LargeBinary,
     String,
     Time,
@@ -62,6 +63,12 @@ class ReminderTargetType(str, enum.Enum):
 class ReminderDirection(str, enum.Enum):
     to_admin = "to_admin"
     to_user = "to_user"
+
+
+class CalendarEventStatus(str, enum.Enum):
+    pending = "pending"  # a member's request, waiting for an admin; visible to that CCA and admins only
+    approved = "approved"  # live for everyone (admin-made and proposal-made events start here)
+    sent_back = "sent_back"  # an admin returned it; the CCA can edit and resubmit
 
 
 class DisposableStatus(str, enum.Enum):
@@ -399,6 +406,18 @@ class CalendarEvent(Base):
     # Block-out: the owning committee holds this date, so other committees' proposals
     # for it are flagged. Only admins can set this (enforced in routes/calendar.py).
     is_blockout: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    # Members' requests start pending; everything else (admin-made, from a finished
+    # proposal, rows from before this column existed) is approved.
+    status: Mapped[CalendarEventStatus] = mapped_column(
+        Enum(CalendarEventStatus, native_enum=False),
+        default=CalendarEventStatus.approved,
+        server_default=CalendarEventStatus.approved.value,
+        nullable=False,
+    )
+    review_note: Mapped[str | None] = mapped_column(Text)  # the admin's note when sending it back
+    # What the requester originally submitted, kept once an admin edits the request so
+    # the CCA can see what changed. Cleared when a CCA member dismisses the notice.
+    original_values: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     committee: Mapped["Committee"] = relationship(back_populates="calendar_events")

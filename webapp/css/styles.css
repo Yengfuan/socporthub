@@ -1071,6 +1071,23 @@ a.card:active { transform: scale(0.98); }
   height: 5px;
   border-radius: 50%;
 }
+/* A request still waiting on an admin: hollow, so it reads as "not confirmed". */
+.cal-dot-request {
+  box-sizing: border-box;
+  border: 1.5px dashed;
+  background: transparent;
+}
+
+/* In the day panel: what an admin changed in a request, and why one was sent back. */
+.cal-notice,
+.cal-note {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+.cal-notice { background: var(--blue-bg); color: var(--blue-text); }
+.cal-note { background: var(--amber-bg); color: var(--amber-text); }
 
 /* --- Bottom nav --- */
 

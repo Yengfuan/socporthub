@@ -9,6 +9,7 @@ function escapeHtml(s) {
 }
 
 const ICON_WARNING = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>`;
+const ICON_CLOCK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
 const ICON_CALENDAR_PLUS = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4"/></svg>`;
 
 // A popup with a × button. Closes on ×, a click outside the panel, or Escape.
@@ -66,10 +67,11 @@ export async function renderCalendar(root, user, state = {}) {
 
   root.innerHTML = `<div class="loading">Loading…</div>`;
 
-  const [committees, events, feed] = await Promise.all([
+  const [committees, events, feed, pending] = await Promise.all([
     api.get("/api/committees"),
     fetchEvents(year, month, committeeId),
     api.get("/api/calendar/feed-url").catch(() => null),
+    isAdmin ? api.get("/api/calendar/pending").catch(() => []) : [],
   ]);
 
   const { start, end, first, last } = gridRange(year, month);
@@ -83,8 +85,10 @@ export async function renderCalendar(root, user, state = {}) {
     const inMonth = d >= first && d <= last;
     const isToday = iso === toISODate(today);
     const dayEvents = eventsByDate.get(iso) || [];
-    const hasBlockout = dayEvents.some((e) => e.is_blockout);
-    const dotEvents = dayEvents.filter((e) => !e.is_blockout);
+    // Only approved block-outs hold a date; a requested one shows as a hollow dot like any other request.
+    const isLiveBlockout = (e) => e.is_blockout && e.status === "approved";
+    const hasBlockout = dayEvents.some(isLiveBlockout);
+    const dotEvents = dayEvents.filter((e) => !isLiveBlockout(e));
 
     cells.push(`
       <div class="cal-cell ${inMonth ? "" : "cal-cell-outside"} ${isToday ? "cal-cell-today" : ""} ${
@@ -95,7 +99,12 @@ export async function renderCalendar(root, user, state = {}) {
           ${hasBlockout ? `<span class="cal-blockout" title="Block-out date" aria-label="Block-out date">&#9888;</span>` : ""}
           ${dotEvents
             .slice(0, 3)
-            .map((e) => `<span class="cal-dot" style="background:${e.committee_color || "var(--text-muted)"}"></span>`)
+            .map((e) => {
+              const color = e.committee_color || "var(--text-muted)";
+              return e.status === "approved"
+                ? `<span class="cal-dot" style="background:${color}"></span>`
+                : `<span class="cal-dot cal-dot-request" style="border-color:${color}" title="Waiting for approval"></span>`;
+            })
             .join("")}
         </div>
       </div>
@@ -106,6 +115,13 @@ export async function renderCalendar(root, user, state = {}) {
     <h1>Calendar</h1>
     <div class="cal-toolbar">
       <button type="button" class="cal-action-btn" id="cal-blockouts">${ICON_WARNING}<span>Block-out dates</span></button>
+      ${
+        isAdmin
+          ? `<button type="button" class="cal-action-btn" id="cal-pending">${ICON_CLOCK}<span>Awaiting approval${
+              pending.length ? ` (${pending.length})` : ""
+            }</span></button>`
+          : ""
+      }
       ${
         feed
           ? `<button type="button" class="cal-action-btn" id="cal-subscribe" title="Subscribe from your phone's calendar app">${ICON_CALENDAR_PLUS}<span>Subscribe</span></button>`
@@ -136,13 +152,9 @@ export async function renderCalendar(root, user, state = {}) {
 
     <div id="cal-day-panel" style="margin-top:16px"></div>
 
-    ${
-      isAdmin
-        ? `<div class="fab">
-             <a class="btn" id="cal-add-event">${addingEvent ? "Cancel" : "+ Add Event"}</a>
-           </div>`
-        : ""
-    }
+    <div class="fab">
+      <a class="btn" id="cal-add-event">${addingEvent ? "Cancel" : isAdmin ? "+ Add Event" : "+ Request a date"}</a>
+    </div>
   `;
 
   root.querySelector("#cal-prev").addEventListener("click", () => {
@@ -169,6 +181,12 @@ export async function renderCalendar(root, user, state = {}) {
   });
   root.querySelector("#cal-blockouts").addEventListener("click", () => {
     renderBlockoutPanel(openModal("Block-out dates"));
+  });
+  root.querySelector("#cal-pending")?.addEventListener("click", () => {
+    renderPendingPanel(openModal("Awaiting approval"), pending, (target) => {
+      const d = new Date(target.date + "T00:00:00Z");
+      renderCalendar(root, user, { year: d.getUTCFullYear(), month: d.getUTCMonth(), committeeId, selectedDate: target.date });
+    }, () => renderCalendar(root, user, { year, month, committeeId, selectedDate }));
   });
   root.querySelector("#cal-add-event")?.addEventListener("click", () => {
     renderCalendar(root, user, { year, month, committeeId, selectedDate, addingEvent: !addingEvent });
@@ -260,6 +278,74 @@ function groupByDate(items, keyFn) {
   return map;
 }
 
+const STATUS_BADGE = {
+  pending: { label: "Pending", bg: "var(--amber-bg)", fg: "var(--amber-text)" },
+  sent_back: { label: "Sent back", bg: "var(--red-bg)", fg: "var(--red-text)" },
+};
+
+function statusBadge(e) {
+  const s = STATUS_BADGE[e.status];
+  return s ? `<span class="badge" style="background:${s.bg}; color:${s.fg}">${s.label}</span>` : "";
+}
+
+// Asks for the optional note, then sends the date back. Cancel on the prompt aborts.
+async function sendBack(id) {
+  const note = prompt("Note for the CCA (optional)", "");
+  if (note === null) return false;
+  await api.post(`/api/calendar/${id}/send-back`, { note: note.trim() || null });
+  return true;
+}
+
+function renderPendingPanel(panel, pending, jumpTo, refresh) {
+  if (!pending.length) {
+    panel.innerHTML = `<p class="cal-modal-note">Nothing is waiting for approval.</p>`;
+    return;
+  }
+  panel.innerHTML = `
+    <p class="cal-modal-note">Dates your CCAs requested. Only they and admins can see these until you approve.</p>
+    ${pending
+      .map(
+        (e) => `
+      <div class="cal-blockout-row" data-pending-id="${e.id}" style="flex-wrap:wrap">
+        <div>
+          <div class="title">${e.is_blockout ? "&#9888; " : ""}${escapeHtml(e.title)}${e.is_blockout ? " (block-out)" : ""}</div>
+          <div class="meta">${e.date} · ${escapeHtml(e.committee_name)}</div>
+        </div>
+        <div class="btn-row">
+          <button class="btn" style="width:auto; padding:6px 14px;" data-approve="${e.id}">Approve</button>
+          <button class="btn btn-secondary" style="width:auto; padding:6px 14px;" data-view="${e.id}">View / edit</button>
+          <button class="btn btn-secondary" style="width:auto; padding:6px 14px;" data-send-back="${e.id}">Send back</button>
+        </div>
+      </div>`
+      )
+      .join("")}
+  `;
+  const close = () => {
+    document.querySelector(".cal-modal")?.remove();
+    refresh();
+  };
+  panel.querySelectorAll("[data-approve]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      await api.post(`/api/calendar/${btn.dataset.approve}/approve`, {});
+      close();
+    })
+  );
+  panel.querySelectorAll("[data-send-back]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      if (await sendBack(btn.dataset.sendBack)) close();
+      else btn.disabled = false;
+    })
+  );
+  panel.querySelectorAll("[data-view]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      document.querySelector(".cal-modal")?.remove();
+      jumpTo(pending.find((e) => e.id === Number(btn.dataset.view)));
+    })
+  );
+}
+
 function renderDayPanel(panel, dateStr, events, user, refresh) {
   const isAdmin = user.role === "admin";
 
@@ -268,49 +354,92 @@ function renderDayPanel(panel, dateStr, events, user, refresh) {
     ${
       events.length
         ? events
-            .map(
-              (e) => `
+            .map((e) => {
+              // A member may act on a request until it is approved; an approved date is the admin's.
+              const canResubmit = !isAdmin && e.status === "sent_back";
+              const canDelete = isAdmin || e.status !== "approved";
+              return `
         <div class="card" data-event-id="${e.id}">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <div class="title">${e.is_blockout ? "&#9888; " : ""}${escapeHtml(e.title)}${e.is_blockout ? " (block-out)" : ""}</div>
-            <span class="badge" style="background:${e.committee_color}20; color:${e.committee_color}">${escapeHtml(e.committee_name)}</span>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+              ${statusBadge(e)}
+              <span class="badge" style="background:${e.committee_color}20; color:${e.committee_color}">${escapeHtml(e.committee_name)}</span>
+            </div>
           </div>
           ${e.description ? `<p>${escapeHtml(e.description)}</p>` : ""}
           ${
-            isAdmin
-              ? `<div class="btn-row" style="margin-top:8px">
-                   <button class="btn btn-secondary" style="width:auto; padding:6px 14px;" data-edit-event="${e.id}">Edit</button>
-                   <button class="btn btn-secondary" style="width:auto; padding:6px 14px;" data-delete-event="${e.id}">Delete</button>
-                 </div>
-                 <div class="edit-slot" data-edit-slot-for="${e.id}"></div>`
+            e.changes?.length
+              ? `<div class="cal-notice">
+                   <strong>An admin edited this request</strong>
+                   ${e.changes
+                     .map(
+                       (c) =>
+                         `<div>${escapeHtml(c.field)}: <s>${escapeHtml(c.before)}</s> &rarr; <strong>${escapeHtml(c.after)}</strong></div>`
+                     )
+                     .join("")}
+                   <button class="btn btn-secondary" style="width:auto; padding:6px 14px; margin-top:8px;" data-dismiss="${e.id}">Got it</button>
+                 </div>`
               : ""
           }
-        </div>`
-            )
+          ${e.status === "sent_back" && e.review_note ? `<div class="cal-note"><strong>Sent back:</strong> ${escapeHtml(e.review_note)}</div>` : ""}
+          <div class="btn-row" style="margin-top:8px">
+            ${isAdmin && e.status !== "approved" ? `<button class="btn" style="width:auto; padding:6px 14px;" data-approve-event="${e.id}">Approve</button>` : ""}
+            ${isAdmin || canResubmit ? `<button class="btn btn-secondary" style="width:auto; padding:6px 14px;" data-edit-event="${e.id}">${canResubmit ? "Edit and resubmit" : "Edit"}</button>` : ""}
+            ${isAdmin && e.status !== "sent_back" ? `<button class="btn btn-secondary" style="width:auto; padding:6px 14px;" data-send-back="${e.id}">Send back</button>` : ""}
+            ${canDelete ? `<button class="btn btn-secondary" style="width:auto; padding:6px 14px;" data-delete-event="${e.id}">${isAdmin ? "Delete" : "Delete request"}</button>` : ""}
+          </div>
+          <div class="edit-slot" data-edit-slot-for="${e.id}"></div>
+        </div>`;
+            })
             .join("")
         : `<p>Nothing scheduled this day.</p>`
     }
   `;
 
-  if (!isAdmin) return;
+  const act = (selector, fn) =>
+    panel.querySelectorAll(selector).forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await fn(btn);
+        } catch (err) {
+          btn.disabled = false;
+          alert(err.message);
+        }
+      })
+    );
 
+  act("[data-dismiss]", async (btn) => {
+    await api.post(`/api/calendar/${btn.dataset.dismiss}/dismiss-changes`, {});
+    refresh();
+  });
+  act("[data-approve-event]", async (btn) => {
+    await api.post(`/api/calendar/${btn.dataset.approveEvent}/approve`, {});
+    refresh();
+  });
+  act("[data-send-back]", async (btn) => {
+    if (await sendBack(btn.dataset.sendBack)) refresh();
+    else btn.disabled = false;
+  });
+  act("[data-delete-event]", async (btn) => {
+    if (!confirm(isAdmin ? "Delete this event? This can't be undone." : "Delete this request?")) {
+      btn.disabled = false;
+      return;
+    }
+    await api.delete(`/api/calendar/${btn.dataset.deleteEvent}`);
+    refresh();
+  });
   panel.querySelectorAll("[data-edit-event]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const event = events.find((e) => e.id === Number(btn.dataset.editEvent));
-      renderEventEditForm(panel.querySelector(`[data-edit-slot-for="${event.id}"]`), event, refresh);
-    });
-  });
-  panel.querySelectorAll("[data-delete-event]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      if (!confirm("Delete this event? This can't be undone.")) return;
-      btn.disabled = true;
-      await api.delete(`/api/calendar/${btn.dataset.deleteEvent}`);
-      refresh();
+      renderEventEditForm(panel.querySelector(`[data-edit-slot-for="${event.id}"]`), event, !isAdmin, refresh);
     });
   });
 }
 
-function renderEventEditForm(slot, event, refresh) {
+// `resubmit` is true when a member is fixing a date an admin sent back: saving also resubmits it.
+function renderEventEditForm(slot, event, resubmit, refresh) {
   slot.innerHTML = `
     <form class="edit-event-form" style="margin-top:12px">
       <div class="field">
@@ -330,7 +459,7 @@ function renderEventEditForm(slot, event, refresh) {
         Block-out date (other CCAs shouldn't hold events on it)
       </label>
       <div id="edit-event-error"></div>
-      <button type="submit" class="btn">Save Changes</button>
+      <button type="submit" class="btn">${resubmit ? "Save and resubmit" : "Save Changes"}</button>
     </form>
   `;
 
@@ -344,9 +473,10 @@ function renderEventEditForm(slot, event, refresh) {
         event_date: e.target.date.value,
         is_blockout: e.target.is_blockout.checked,
       });
+      if (resubmit) await api.post(`/api/calendar/${event.id}/resubmit`, {});
       refresh();
     } catch (err) {
-      errorEl.innerHTML = `<div class="error-banner">${err.message}</div>`;
+      errorEl.innerHTML = `<div class="error-banner">${escapeHtml(err.message)}</div>`;
     }
   });
 }
@@ -355,7 +485,12 @@ function renderEventForm(panel, user, committees, selectedDate, onSaved) {
   const isAdmin = user.role === "admin";
   panel.innerHTML = `
     <form id="event-form" class="card">
-      <h3>New Event</h3>
+      <h3>${isAdmin ? "New Event" : "Request a date"}</h3>
+      ${
+        isAdmin
+          ? ""
+          : `<p class="cal-modal-note">An admin approves it before it shows for everyone. Until then only your CCA and admins see it.</p>`
+      }
       <div class="field">
         <label for="ev-title">Title</label>
         <input type="text" id="ev-title" required />
@@ -378,16 +513,12 @@ function renderEventForm(panel, user, committees, selectedDate, onSaved) {
              </div>`
           : ""
       }
-      ${
-        isAdmin
-          ? `<label class="field" style="display:flex; gap:8px; align-items:center;">
-               <input type="checkbox" id="ev-blockout" style="width:auto" />
-               Block-out date (other CCAs shouldn't hold events on it)
-             </label>`
-          : ""
-      }
+      <label class="field" style="display:flex; gap:8px; align-items:center;">
+        <input type="checkbox" id="ev-blockout" style="width:auto" />
+        Block-out date (other CCAs shouldn't hold events on it)
+      </label>
       <div id="event-error"></div>
-      <button type="submit" class="btn">Add Event</button>
+      <button type="submit" class="btn">${isAdmin ? "Add Event" : "Submit for approval"}</button>
     </form>
   `;
 
@@ -400,11 +531,11 @@ function renderEventForm(panel, user, committees, selectedDate, onSaved) {
         description: panel.querySelector("#ev-description").value.trim() || null,
         event_date: panel.querySelector("#ev-date").value,
         committee_id: isAdmin ? Number(panel.querySelector("#ev-committee").value) : null,
-        is_blockout: isAdmin ? panel.querySelector("#ev-blockout").checked : false,
+        is_blockout: panel.querySelector("#ev-blockout").checked,
       });
       onSaved();
     } catch (err) {
-      errorEl.innerHTML = `<div class="error-banner">${err.message}</div>`;
+      errorEl.innerHTML = `<div class="error-banner">${escapeHtml(err.message)}</div>`;
     }
   });
 }
