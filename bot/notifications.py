@@ -386,3 +386,22 @@ async def notify_admins_borrow_deleted(
     for admin_id in _admin_ids():
         if admin_id != exclude_telegram_id:
             await send_message(admin_id, text)
+
+
+async def notify_admins_calendar_request(
+    committee_name: str, title: str, date_text: str, is_blockout: bool, resubmitted: bool = False
+) -> None:
+    kind = "block-out date" if is_blockout else "date"
+    verb = "resubmitted a" if resubmitted else "requested a new"
+    text = (
+        f"\U0001f4c5 <b>{escape(committee_name)}</b> {verb} {kind} on the calendar: "
+        f"<b>{escape(title)}</b> on {escape(date_text)}. Waiting for your approval."
+    )
+    for admin_id in _admin_ids():
+        await send_message(admin_id, text)
+
+
+async def notify_calendar_members(telegram_ids: list[int], text: str) -> None:
+    """Sends an already-escaped HTML message to a CCA's members about their calendar request."""
+    for telegram_id in telegram_ids:
+        await send_message(telegram_id, text)

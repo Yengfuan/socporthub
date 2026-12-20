@@ -253,7 +253,7 @@ class CalendarEventCreate(BaseModel):
     description: str | None = None
     event_date: date
     committee_id: int | None = None  # required for admins, who have no committee of their own
-    is_blockout: bool = False  # admin-only; rejected for everyone else
+    is_blockout: bool = False  # a member's block-out is a request; it only takes effect once approved
 
 
 class CalendarEventUpdate(BaseModel):
@@ -261,6 +261,16 @@ class CalendarEventUpdate(BaseModel):
     description: str | None = None
     event_date: date | None = None
     is_blockout: bool | None = None
+
+
+class CalendarEventSendBack(BaseModel):
+    note: str | None = None
+
+
+class CalendarEventChange(BaseModel):
+    field: str
+    before: str
+    after: str
 
 
 class CalendarEventOut(BaseModel):
@@ -272,6 +282,10 @@ class CalendarEventOut(BaseModel):
     committee_name: str
     committee_color: str
     is_blockout: bool = False
+    status: str = "approved"  # pending | approved | sent_back
+    review_note: str | None = None
+    # What an admin changed in a member's request, shown to that CCA until dismissed.
+    changes: list[CalendarEventChange] = []
 
 
 class CalendarFeedUrlOut(BaseModel):

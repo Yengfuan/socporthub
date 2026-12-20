@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 
-from api.models import CalendarEvent, Proposal, ProposalStatus
+from api.models import CalendarEvent, CalendarEventStatus, Proposal, ProposalStatus
 
 # Once a proposal has finished (or moved on to grading), its date is history and a
 # later block-out should not flag it.
@@ -18,6 +18,7 @@ def blockout_clash(db: Session, proposal: Proposal) -> str | None:
         db.query(CalendarEvent)
         .filter(
             CalendarEvent.is_blockout.is_(True),
+            CalendarEvent.status == CalendarEventStatus.approved,  # a requested block-out doesn't hold a date yet
             CalendarEvent.event_date == proposal.event_date,
             CalendarEvent.committee_id != proposal.committee_id,
         )

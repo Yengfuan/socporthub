@@ -31,15 +31,24 @@ def _proposal(client, telegram_id, date=BLOCKOUT_DATE):
     return resp.json()["id"]
 
 
-def test_only_admin_can_create_blockout(client):
+def test_member_blockout_is_only_a_request_until_approved(client):
     block2, _soccom = _setup(client)
     resp = client.post(
         "/api/calendar",
         json={"title": "Sneaky", "event_date": BLOCKOUT_DATE, "is_blockout": True},
         headers=auth_header(USER_A),
     )
-    assert resp.status_code == 403
-    assert _add_blockout(client, block2).json()["is_blockout"] is True
+    assert resp.status_code == 201
+    assert resp.json()["status"] == "pending"
+    # Pending: not in the shared block-out list, and no clash for other CCAs.
+    assert client.get("/api/calendar/blockouts", headers=auth_header(USER_B)).json() == []
+    proposal_id = _proposal(client, USER_B)
+    assert client.get(f"/api/proposals/{proposal_id}", headers=auth_header(USER_B)).json()["blockout_clash"] is None
+
+    client.post(f"/api/calendar/{resp.json()['id']}/approve", headers=auth_header(ADMIN))
+    assert [b["title"] for b in client.get("/api/calendar/blockouts", headers=auth_header(USER_B)).json()] == ["Sneaky"]
+    assert client.get(f"/api/proposals/{proposal_id}", headers=auth_header(USER_B)).json()["blockout_clash"] is not None
+    assert _add_blockout(client, block2).json()["status"] == "approved"
 
 
 def test_blockout_list_visible_to_all_ccas_and_hides_normal_events(client):
