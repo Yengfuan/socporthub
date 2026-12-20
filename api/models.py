@@ -180,6 +180,18 @@ class Proposal(Base):
         Enum(ProposalStatus, native_enum=False), default=ProposalStatus.needs_action
     )
     event_date: Mapped[date | None] = mapped_column(Date)
+    # The approved calendar entry this proposal is planned on: strictly one-to-one (several
+    # entries, and so several proposals, can share a *day*, but an entry holds one proposal).
+    # (CalendarEvent.proposal_id is the unrelated, opposite link: an entry created from a
+    # finished proposal.)
+    calendar_event_id: Mapped[int | None] = mapped_column(
+        ForeignKey("calendar_events.id", use_alter=True, name="fk_proposals_calendar_event"),
+        nullable=True,
+        unique=True,
+    )
+    # Why the system removed the link (date sent back or deleted, or the proposal finished
+    # on another day). Shown on the proposal until someone dismisses it or relinks.
+    calendar_link_notice: Mapped[str | None] = mapped_column(Text)
     event_time: Mapped[time | None] = mapped_column(Time)
     # JSON-encoded names of external CCAs whose forms are part of this request.
     requested_ccas: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -192,6 +204,7 @@ class Proposal(Base):
 
     committee: Mapped["Committee"] = relationship(back_populates="proposals")
     submitter: Mapped["User"] = relationship(back_populates="proposals")
+    calendar_event: Mapped["CalendarEvent | None"] = relationship(foreign_keys=[calendar_event_id])
     comments: Mapped[list["ProposalComment"]] = relationship(
         back_populates="proposal", order_by="ProposalComment.created_at"
     )
@@ -422,6 +435,10 @@ class CalendarEvent(Base):
 
     committee: Mapped["Committee"] = relationship(back_populates="calendar_events")
     creator: Mapped["User"] = relationship()
+    # The proposal planned on this entry, if any (see Proposal.calendar_event_id).
+    linked_proposal: Mapped["Proposal | None"] = relationship(
+        foreign_keys="Proposal.calendar_event_id", viewonly=True, uselist=False
+    )
 
 
 class Reminder(Base):

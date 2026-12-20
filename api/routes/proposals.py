@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timezone
+from html import escape as html_escape
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import JSONResponse, Response
@@ -13,6 +14,7 @@ from api.database import get_db
 from api.models import (
     PROPOSAL_STATUS_TRANSITIONS,
     CalendarEvent,
+    CalendarEventStatus,
     Committee,
     Proposal, EmailDraft,
     ProposalComment,
@@ -43,6 +45,7 @@ from api.schemas import (
     ProposalUpdateRequest,
 )
 from bot.notifications import (
+    notify_admins_calendar_link_broken,
     notify_admins_new_proposal,
     notify_admins_new_comment,
     notify_user_new_comment,
@@ -55,6 +58,7 @@ from api.services.document_links import verify_document_token
 from api.services.email_attachments import proposal_pdf_attachment
 from api.services.resend_email import send_email
 from api.services.blockouts import blockout_clash
+from api.services.calendar_links import date_mismatch, fmt_date, unlink_proposal
 from api.services.proposal_deletion import delete_proposal
 from api.services.grading import RUBRICS
 from api.services.google_drive import provision_evidence
@@ -83,6 +87,11 @@ def _to_out(p: Proposal, *, latest_comment_at=None, unread_comment_count: int = 
     return ProposalOut(
         grading_available=get_settings().grading_enabled and p.category.value in RUBRICS,
         blockout_clash=blockout_clash(object_session(p), p),
+        calendar_event_id=p.calendar_event_id,
+        calendar_event_title=p.calendar_event.title if p.calendar_event else None,
+        calendar_event_date=p.calendar_event.event_date if p.calendar_event else None,
+        date_mismatch=date_mismatch(p),
+        calendar_link_notice=p.calendar_link_notice,
         id=p.id,
         committee_id=p.committee_id,
         committee_name=p.committee.name,
@@ -380,19 +389,39 @@ async def update_proposal(
     if req.comment:
         db.add(ProposalComment(proposal_id=proposal.id, author_id=user.id, body=req.comment))
 
+    broken_link_message = None
     if req.status == ProposalStatus.finished and proposal.event_date is not None:
-        # Finished proposals graduate from a "proposal date" marker to a real, shared
-        # calendar entry — visible with the committee color and in the .ics feed.
-        db.add(
-            CalendarEvent(
-                committee_id=proposal.committee_id,
-                created_by=user.id,
-                proposal_id=proposal.id,
-                title=proposal.title,
-                description=proposal.description,
-                event_date=proposal.event_date,
+        planned = proposal.calendar_event
+        if planned is not None and planned.status == CalendarEventStatus.approved and planned.event_date == proposal.event_date:
+            # Already planned on this exact day: the existing calendar entry stands in
+            # for it, so finishing doesn't add a duplicate.
+            pass
+        else:
+            if planned is not None:
+                # Finished on a different day than planned: keep the real date, drop the
+                # stale link, and tell the admins so they can clear the old date.
+                unlink_proposal(
+                    proposal,
+                    f'This proposal finished on {fmt_date(proposal.event_date)}, but was planned for '
+                    f'"{planned.title}" on {fmt_date(planned.event_date)}. That planned date is still on the calendar.',
+                )
+                broken_link_message = (
+                    f"<b>{html_escape(proposal.title)}</b> finished on {html_escape(fmt_date(proposal.event_date))} "
+                    f"but was planned for <b>{html_escape(planned.title)}</b> on {html_escape(fmt_date(planned.event_date))}. "
+                    "Check whether the planned date should be removed."
+                )
+            # Finished proposals graduate from a "proposal date" marker to a real, shared
+            # calendar entry — visible with the committee color and in the .ics feed.
+            db.add(
+                CalendarEvent(
+                    committee_id=proposal.committee_id,
+                    created_by=user.id,
+                    proposal_id=proposal.id,
+                    title=proposal.title,
+                    description=proposal.description,
+                    event_date=proposal.event_date,
+                )
             )
-        )
 
     # Approval has an external side effect (PDF export + email). Keep the status
     # change pending until that side effect succeeds, so a failed email does not
@@ -438,6 +467,8 @@ async def update_proposal(
         await notify_user_status_change(
             proposal.submitter.telegram_id, proposal.title, proposal.status.value, req.comment
         )
+    if broken_link_message:
+        await notify_admins_calendar_link_broken(broken_link_message)
 
     return _to_out(proposal)
 

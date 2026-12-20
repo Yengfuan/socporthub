@@ -5,6 +5,7 @@ import { statusBadge } from "../components/status-badge.js";
 import { renderDisposableSection } from "../components/disposable-form.js";
 import { collectExternalFormData, loadCommitteeFormFields, renderCommitteeFormsSection } from "../components/committee-forms.js";
 import { renderAiReview } from "../components/ai-review.js";
+import { renderCalendarLink } from "../components/calendar-link.js";
 
 const NEXT_STATUS = {
   draft: "in_review",
@@ -354,6 +355,7 @@ export async function renderProposalDetail(root, user, proposalId, navigate) {
     <h1>${escapeHtml(proposal.title)}</h1>
     <p>${escapeHtml(proposal.committee_name)} · Submitted by ${escapeHtml(proposal.submitter_name || "")}</p>
     ${proposal.blockout_clash ? `<div class="blockout-warning">&#9888; ${escapeHtml(proposal.blockout_clash)}. Check the date before approving.</div>` : ""}
+    <div id="calendar-link-slot"></div>
     ${isAdmin ? `<div id="ai-review-slot"></div>` : ""}
     <div id="grading-slot"></div>
 
@@ -474,6 +476,10 @@ export async function renderProposalDetail(root, user, proposalId, navigate) {
       e.target.disabled = false;
     }
   });
+
+  renderCalendarLink(root.querySelector("#calendar-link-slot"), user, proposal, () =>
+    renderProposalDetail(root, user, proposalId, navigate)
+  );
 
   root.querySelector("#advance-btn")?.addEventListener("click", async (e) => {
     await changeStatus(e.target, nextStatus);

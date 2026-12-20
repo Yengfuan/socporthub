@@ -8,7 +8,16 @@ from sqlalchemy.orm import Session
 from api.auth import get_current_user
 from api.config import get_settings
 from api.database import get_db
-from api.models import CalendarEvent, CalendarEventStatus, Committee, User, UserCommittee, UserRole, UserStatus
+from api.models import (
+    CalendarEvent,
+    CalendarEventStatus,
+    Committee,
+    Proposal,
+    User,
+    UserCommittee,
+    UserRole,
+    UserStatus,
+)
 from api.portfolio import admin_can_access_committee, admin_committee_filter
 from api.schemas import (
     CalendarEventCreate,
@@ -17,7 +26,13 @@ from api.schemas import (
     CalendarEventUpdate,
     CalendarFeedUrlOut,
 )
-from bot.notifications import notify_admins_calendar_request, notify_calendar_members
+from api.schemas import LinkableProposalOut, LinkedProposalOut
+from api.services.calendar_links import LINKABLE_STATUSES, unlink_event_proposals
+from bot.notifications import (
+    notify_admins_calendar_link_broken,
+    notify_admins_calendar_request,
+    notify_calendar_members,
+)
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
 
@@ -74,7 +89,13 @@ def _to_out(e: CalendarEvent, viewer: User | None = None) -> CalendarEventOut:
     # Only the CCA's own members see the notice; admins made the edit.
     if viewer is not None and viewer.role != UserRole.admin and e.original_values and e.committee_id in viewer.committee_ids:
         changes = _diff(e.original_values, _snapshot(e))
+    # The planned proposal belongs to the CCA (proposals are committee-scoped), so only its
+    # members and admins see which ones are on this date.
+    linked = None
+    if viewer is not None and e.linked_proposal and (viewer.role == UserRole.admin or e.committee_id in viewer.committee_ids):
+        linked = LinkedProposalOut(id=e.linked_proposal.id, title=e.linked_proposal.title, status=e.linked_proposal.status)
     return CalendarEventOut(
+        linked_proposal=linked,
         id=e.id,
         title=e.title,
         description=e.description,
@@ -305,10 +326,14 @@ async def send_back_event(
     event = _get_admin_event(db, admin, event_id)
     if event.status == CalendarEventStatus.sent_back:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Already sent back")
+    # A date that's no longer approved can't hold proposals: detach them and flag each.
+    detached = unlink_event_proposals(db, event, "was sent back by an admin")
+    detached_titles = [p.title for p in detached]
     event.status = CalendarEventStatus.sent_back
     event.review_note = (req.note or "").strip() or None
     db.commit()
     db.refresh(event)
+    await _tell_admins_about_unlinked(_event_label(event), detached_titles, "was sent back")
     text = f"↩️ <b>{escape(event.title)}</b> was sent back"
     text += f": {escape(event.review_note)}" if event.review_note else "."
     await notify_calendar_members(
@@ -346,8 +371,43 @@ def dismiss_changes(
     return _to_out(event, user)
 
 
+@router.get("/{event_id}/linkable-proposals", response_model=list[LinkableProposalOut])
+def linkable_proposals(
+    event_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> list[LinkableProposalOut]:
+    """The CCA's open proposals that could be planned on this approved date: the calendar
+    side of linking. A proposal planned on another date is included (picking it moves it)."""
+    if user.role == UserRole.admin:
+        event = _get_admin_event(db, user, event_id)
+    else:
+        event = _get_member_event(db, user, event_id)
+    if event.status != CalendarEventStatus.approved or event.linked_proposal is not None:
+        return []  # one entry, one proposal: nothing to offer once it has one
+    proposals = (
+        db.query(Proposal)
+        .filter(
+            Proposal.committee_id == event.committee_id,
+            Proposal.status.in_(LINKABLE_STATUSES),
+        )
+        .order_by(Proposal.id.desc())
+        .all()
+    )
+    return [LinkableProposalOut(id=p.id, title=p.title, status=p.status, event_date=p.event_date) for p in proposals]
+
+
+async def _tell_admins_about_unlinked(event_label: str, proposal_titles: list[str], what: str) -> None:
+    if not proposal_titles:
+        return
+    names = ", ".join(f"<b>{escape(t)}</b>" for t in proposal_titles)
+    await notify_admins_calendar_link_broken(f"The planned date {event_label} {what}. Unlinked from: {names}.")
+
+
+def _event_label(event: CalendarEvent) -> str:
+    return f"<b>{escape(event.title)}</b> ({escape(_fmt_date(event.event_date))})"
+
+
 @router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_event(
+async def delete_event(
     event_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -358,8 +418,12 @@ def delete_event(
         event = _get_member_event(db, user, event_id)
         if event.status == CalendarEventStatus.approved:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an admin can delete an approved date")
+    detached = unlink_event_proposals(db, event, "was deleted")
+    detached_titles, label = [p.title for p in detached], _event_label(event)
+    db.flush()  # the proposals must stop pointing at the row before it goes
     db.delete(event)
     db.commit()
+    await _tell_admins_about_unlinked(label, detached_titles, "was deleted")
 
 
 def _escape_ics_text(value: str) -> str:

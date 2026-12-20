@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from api.services.calendar_links import unlink_event_proposals
 from api.models import (
     CalendarEvent,
     DeletionRequestStatus,
@@ -41,6 +42,11 @@ def delete_proposal(db: Session, proposal: Proposal, *, decided_by: User) -> Non
     db.query(ProposalComment).filter(ProposalComment.proposal_id == pid).update(
         {ProposalComment.reply_to_comment_id: None}, synchronize_session=False
     )
+    # The entry this proposal created goes with it. Other proposals planned on that date
+    # must stop pointing at it first (they keep a notice saying why).
+    for entry in db.query(CalendarEvent).filter(CalendarEvent.proposal_id == pid):
+        unlink_event_proposals(db, entry, "was removed together with the proposal it was created from")
+    db.flush()
     for model in (
         ProposalComment,
         ProposalCommentRead,

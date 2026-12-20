@@ -1,3 +1,5 @@
+from datetime import date
+
 from sqlalchemy.orm import Session
 
 from api.models import CalendarEvent, CalendarEventStatus, Proposal, ProposalStatus
@@ -14,13 +16,18 @@ def blockout_clash(db: Session, proposal: Proposal) -> str | None:
     exempt."""
     if proposal.event_date is None or proposal.status in _CLASH_EXEMPT_STATUSES:
         return None
+    return date_blockout_clash(db, proposal.committee_id, proposal.event_date)
+
+
+def date_blockout_clash(db: Session, committee_id: int, event_date: date) -> str | None:
+    """Same check for a bare date, e.g. to warn while a CCA is picking a planned date."""
     clash = (
         db.query(CalendarEvent)
         .filter(
             CalendarEvent.is_blockout.is_(True),
             CalendarEvent.status == CalendarEventStatus.approved,  # a requested block-out doesn't hold a date yet
-            CalendarEvent.event_date == proposal.event_date,
-            CalendarEvent.committee_id != proposal.committee_id,
+            CalendarEvent.event_date == event_date,
+            CalendarEvent.committee_id != committee_id,
         )
         .order_by(CalendarEvent.id)
         .first()
