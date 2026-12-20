@@ -405,3 +405,9 @@ async def notify_calendar_members(telegram_ids: list[int], text: str) -> None:
     """Sends an already-escaped HTML message to a CCA's members about their calendar request."""
     for telegram_id in telegram_ids:
         await send_message(telegram_id, text)
+
+
+async def notify_admins_calendar_link_broken(text: str) -> None:
+    """Tells admins a proposal lost its planned calendar date. `text` is already-escaped HTML."""
+    for admin_id in _admin_ids():
+        await send_message(admin_id, f"\U0001f517 {text}")

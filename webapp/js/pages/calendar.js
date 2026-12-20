@@ -383,6 +383,7 @@ function renderDayPanel(panel, dateStr, events, user, refresh) {
               : ""
           }
           ${e.status === "sent_back" && e.review_note ? `<div class="cal-note"><strong>Sent back:</strong> ${escapeHtml(e.review_note)}</div>` : ""}
+          ${e.status === "approved" && (isAdmin || isMemberOf(user, e.committee_id)) ? `<div data-linked-slot="${e.id}"></div>` : ""}
           <div class="btn-row" style="margin-top:8px">
             ${isAdmin && e.status !== "approved" ? `<button class="btn" style="width:auto; padding:6px 14px;" data-approve-event="${e.id}">Approve</button>` : ""}
             ${isAdmin || canResubmit ? `<button class="btn btn-secondary" style="width:auto; padding:6px 14px;" data-edit-event="${e.id}">${canResubmit ? "Edit and resubmit" : "Edit"}</button>` : ""}
@@ -396,6 +397,11 @@ function renderDayPanel(panel, dateStr, events, user, refresh) {
         : `<p>Nothing scheduled this day.</p>`
     }
   `;
+
+  panel.querySelectorAll("[data-linked-slot]").forEach((slot) => {
+    const event = events.find((e) => e.id === Number(slot.dataset.linkedSlot));
+    renderLinkedProposals(slot, event, user, refresh);
+  });
 
   const act = (selector, fn) =>
     panel.querySelectorAll(selector).forEach((btn) =>
@@ -435,6 +441,86 @@ function renderDayPanel(panel, dateStr, events, user, refresh) {
       const event = events.find((e) => e.id === Number(btn.dataset.editEvent));
       renderEventEditForm(panel.querySelector(`[data-edit-slot-for="${event.id}"]`), event, !isAdmin, refresh);
     });
+  });
+}
+
+function isMemberOf(user, committeeId) {
+  return (user.committees || []).some((c) => c.id === committeeId);
+}
+
+// On an approved date: the one proposal planned on it (if any), with Unlink, or a picker
+// to link one. For admins, "nothing planned" also tells them deleting the date orphans nothing.
+function renderLinkedProposals(slot, event, user, refresh) {
+  const isAdmin = user.role === "admin";
+  const linked = event.linked_proposal;
+  slot.innerHTML = `
+    <div class="cal-linked">
+      <div style="font-size:13px; color:var(--text-muted);">
+        ${
+          linked
+            ? `<strong style="color:var(--text)">Planned proposal:</strong> ${escapeHtml(linked.title)}`
+            : isAdmin
+              ? "No proposal planned on this date."
+              : "No proposal linked yet."
+        }
+      </div>
+      <button class="btn btn-secondary" style="width:auto; padding:6px 14px; margin-top:6px;" data-link-proposal>${
+        linked ? "Unlink" : "Link a proposal"
+      }</button>
+      <div data-link-picker></div>
+    </div>`;
+  const button = slot.querySelector("[data-link-proposal]");
+  if (linked) {
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await api.delete(`/api/proposals/${linked.id}/calendar-link`);
+        refresh();
+      } catch (err) {
+        button.disabled = false;
+        slot.querySelector("[data-link-picker]").innerHTML = `<div class="error-banner">${escapeHtml(err.message)}</div>`;
+      }
+    });
+    return;
+  }
+  button.addEventListener("click", async (e) => {
+    const picker = slot.querySelector("[data-link-picker]");
+    if (picker.innerHTML) {
+      picker.innerHTML = "";
+      return;
+    }
+    e.target.disabled = true;
+    try {
+      const proposals = await api.get(`/api/calendar/${event.id}/linkable-proposals`);
+      picker.innerHTML = proposals.length
+        ? proposals
+            .map(
+              (p) => `
+          <div class="cal-blockout-row">
+            <div>
+              <div class="title">${escapeHtml(p.title)}</div>
+              <div class="meta">${p.event_date ? `Currently ${p.event_date}` : "No date yet"} · ${p.status.replaceAll("_", " ")}</div>
+            </div>
+            <button class="btn" style="width:auto; padding:6px 14px;" data-pick-proposal="${p.id}">Link</button>
+          </div>`
+            )
+            .join("")
+        : `<p class="cal-modal-note">No open proposals from this CCA to link.</p>`;
+      picker.querySelectorAll("[data-pick-proposal]").forEach((btn) =>
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            await api.post(`/api/proposals/${btn.dataset.pickProposal}/calendar-link`, { calendar_event_id: event.id });
+            refresh();
+          } catch (err) {
+            btn.disabled = false;
+            picker.insertAdjacentHTML("beforeend", `<div class="error-banner">${escapeHtml(err.message)}</div>`);
+          }
+        })
+      );
+    } finally {
+      e.target.disabled = false;
+    }
   });
 }
 

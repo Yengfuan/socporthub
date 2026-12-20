@@ -160,6 +160,29 @@ Events live entirely in our own Postgres table (`calendar_events`) — created, 
 and filtered through the webapp only. There's no external calendar API, no GCP project,
 and no cost.
 
+### Linking proposals to planned dates
+
+A proposal can be tied to one of its own CCA's **approved** calendar dates, so a planned
+date and the proposal that will use it stay in step (and block-out clashes show up while
+the CCA is still planning). It is strictly **one-to-one**: a calendar entry holds at most
+one proposal, and a proposal at most one entry. Several entries, and so several
+proposals, can still fall on the same *day*.
+
+- Link from either side: the proposal page ("Planned calendar date") or the date's panel
+  on the Calendar tab ("Link a proposal"). It is one link, stored as
+  `proposals.calendar_event_id` (unique), so both screens always agree. Linking sets the
+  proposal's event date to the planned date.
+- The date picker lists only approved, upcoming dates that aren't already taken, and
+  marks any that fall on another CCA's block-out.
+- If the proposal's own date and its linked date later differ (either was edited), the
+  proposal shows a **mismatch** warning, computed on read. Fix it by using the calendar
+  date, editing the proposal's date, or unlinking.
+- If an admin sends the date back or deletes it, the proposal is **unlinked**, keeps a
+  notice saying why until someone dismisses it, and all admin IDs get a Telegram message.
+- Finishing a proposal on its planned day reuses that calendar entry. Finishing on a
+  different day creates a new entry, unlinks the old one with a notice, and tells the
+  admins so they can clear the stale date.
+
 ### Date requests and approval
 
 Any approved committee member can add a date for their CCA from the Calendar tab

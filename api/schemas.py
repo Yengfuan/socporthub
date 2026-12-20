@@ -143,6 +143,39 @@ class ProposalOut(BaseModel):
     grading_available: bool = False
     # Set when another committee holds a block-out on this proposal's event date.
     blockout_clash: str | None = None
+    # The approved calendar date this proposal is planned on, if linked.
+    calendar_event_id: int | None = None
+    calendar_event_title: str | None = None
+    calendar_event_date: date | None = None
+    # Set when the proposal's own date and its linked calendar date differ.
+    date_mismatch: str | None = None
+    # Set when the system removed the link; stays until dismissed or relinked.
+    calendar_link_notice: str | None = None
+
+
+class LinkedProposalOut(BaseModel):
+    id: int
+    title: str
+    status: ProposalStatus
+
+
+class LinkableDateOut(BaseModel):
+    id: int
+    title: str
+    date: str
+    is_blockout: bool = False
+    clash: str | None = None  # another CCA's block-out falls on this date
+
+
+class LinkableProposalOut(BaseModel):
+    id: int
+    title: str
+    status: ProposalStatus
+    event_date: date | None = None
+
+
+class CalendarLinkRequest(BaseModel):
+    calendar_event_id: int
 
 
 class AiReviewRequest(BaseModel):
@@ -286,6 +319,8 @@ class CalendarEventOut(BaseModel):
     review_note: str | None = None
     # What an admin changed in a member's request, shown to that CCA until dismissed.
     changes: list[CalendarEventChange] = []
+    # The proposal planned on this entry. Only the CCA's own members and admins see it.
+    linked_proposal: LinkedProposalOut | None = None
 
 
 class CalendarFeedUrlOut(BaseModel):
