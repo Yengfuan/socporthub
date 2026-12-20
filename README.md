@@ -30,10 +30,13 @@ Full product spec: [`SOCIAL-PORT-HUB.md`](./SOCIAL-PORT-HUB.md).
 - **Own calendar, no GCP bill** — events live in Postgres and are exposed as a public,
   subscribable iCalendar feed (`GET /api/calendar/feed.ics`) instead of depending on
   the paid Google Calendar API — see [Calendar](#calendar) for why.
+- **Approval-gated calendar requests** — any CCA member can request a date (or a
+  block-out); an admin approves, edits or sends it back, and only approved dates reach
+  everyone else (see [Calendar](#calendar)).
 - **Fire-and-forget notifications** — every Telegram push is logged-and-continued on
   failure so a flaky bot API call never blocks or rolls back the underlying DB write.
 - **Tested** — pytest suite covering auth, proposal lifecycle, calendar/disposables,
-  and grading (`tests/`); 22 reversible Alembic migrations, no hand-edited schema.
+  and grading (`tests/`); 34 reversible Alembic migrations, no hand-edited schema.
 
 ## Tech stack
 
@@ -157,11 +160,34 @@ Events live entirely in our own Postgres table (`calendar_events`) — created, 
 and filtered through the webapp only. There's no external calendar API, no GCP project,
 and no cost.
 
+### Date requests and approval
+
+Any approved committee member can add a date for their CCA from the Calendar tab
+("+ Request a date"), optionally flagged as a **block-out** (a date their CCA holds, so
+other CCAs' proposals on it are flagged). Admins' own events skip approval.
+
+| Status | Who sees it | What can happen next |
+|---|---|---|
+| `pending` | That CCA's members and admins | Admin approves, edits, sends back, or deletes; the CCA can delete it |
+| `sent_back` | That CCA's members and admins | A member edits it and resubmits (back to `pending`) |
+| `approved` | Everyone | Admin can still edit, send back, or delete it |
+
+- Members can only edit a date after an admin sends it back. Admins can edit any date,
+  before or after approving it.
+- When an admin edits a member's request, the CCA sees a "what changed" notice (old
+  value struck through) until one member taps **Got it**. The first-submitted values are
+  kept in `calendar_events.original_values`, so several edits show as one net change.
+- Admins get an **Awaiting approval** list (`GET /api/calendar/pending`) on the Calendar
+  tab. Telegram messages go to all admin IDs on a new or resubmitted request, and to the
+  whole CCA on approval, send-back, and admin edits (fire-and-forget).
+- Only `approved` dates count everywhere else: the `.ics` feed, the block-out list, and
+  the proposal block-out clash warning all ignore pending and sent-back dates.
+
 For people who want hall events to show up in their own phone's calendar app, the app
 also publishes a public **iCalendar feed** at `GET /api/calendar/feed.ics`, which Google
 Calendar, Apple Calendar, and Outlook can all "subscribe to" natively (Settings → Add
 calendar → From URL). Subscribed calendars are read-only and typically refresh every few
-hours, not instantly — fine for a hall events calendar. The webapp's Calendar tab shows
+hours, not instantly — fine for a hall events calendar. The feed only carries approved dates. The webapp's Calendar tab shows
 a "Subscribe from your phone's calendar app" link with the URL, so nobody needs to know
 this endpoint exists.
 
