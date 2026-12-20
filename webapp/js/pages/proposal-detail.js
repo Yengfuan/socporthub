@@ -675,7 +675,7 @@ function renderEditForm(slot, proposal, navigate, onSaved) {
       <div id="edit-error"></div>
       <div class="btn-row">
         <button type="button" class="btn btn-secondary" id="edit-cancel">Cancel</button>
-        <button type="submit" class="btn" id="save-changes">Save Changes</button>
+        <button type="submit" class="btn" id="save-changes">Save draft</button>
       </div>
     </form>
   `;
@@ -696,28 +696,10 @@ function renderEditForm(slot, proposal, navigate, onSaved) {
     errorEl.innerHTML = "";
     const categoryValue = category.value;
     const poster = slot.querySelector("#e-poster").files[0];
-    const hasExistingPoster = Boolean(proposal.poster_filename);
 
-    if (CATEGORY_REQUIRES_EVENT_DATE.includes(categoryValue) && !slot.querySelector("#e-event_date").value) {
-      errorEl.innerHTML = `<div class="error-banner">Please provide an event date for this category.</div>`;
-      return;
-    }
-    if (CATEGORY_REQUIRES_EVENT_DATE.includes(categoryValue) && !slot.querySelector("#e-event_time").value) {
-      errorEl.innerHTML = `<div class="error-banner">Please provide an event time for this category.</div>`;
-      return;
-    }
-    if (CATEGORY_REQUIRES_POSTER.includes(categoryValue) && !poster && !hasExistingPoster) {
-      errorEl.innerHTML = `<div class="error-banner">Please select a poster for this category.</div>`;
-      return;
-    }
-    if (CATEGORY_REQUIRES_DOC.includes(categoryValue) && !slot.querySelector("#e-doc_link").value.trim()) {
-      errorEl.innerHTML = `<div class="error-banner">Please provide a link or PDF URL for this category.</div>`;
-      return;
-    }
-    if (CATEGORY_REQUIRES_BLAST.includes(categoryValue) && !slot.querySelector("#e-blast_message").value.trim()) {
-      errorEl.innerHTML = `<div class="error-banner">Please provide a blast message for this category.</div>`;
-      return;
-    }
+    // Saving keeps work in progress, so the category requirements (date, time, poster,
+    // link, blast message) aren't checked here; they are enforced when it is submitted
+    // for review, in the browser and again on the server.
 
     const saveButton = slot.querySelector("#save-changes");
     const cancelButton = slot.querySelector("#edit-cancel");
@@ -744,7 +726,7 @@ function renderEditForm(slot, proposal, navigate, onSaved) {
       errorEl.innerHTML = `<div class="error-banner">${err.message}</div>`;
       saveButton.disabled = false;
       cancelButton.disabled = false;
-      saveButton.textContent = "Save Changes";
+      saveButton.textContent = "Save draft";
     }
   });
 }
