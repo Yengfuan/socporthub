@@ -10,15 +10,17 @@ function prettyDate(iso) {
   return new Date(iso + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-// Statuses a proposal can still be (re)linked in; mirrors LINKABLE_STATUSES on the server.
-const LINKABLE = ["draft", "needs_action", "in_review", "submitted"];
+// Stages a proposal's planned date can be changed in; mirrors the server. Linking moves the
+// proposal's event date, which members can only edit while it is a draft or needs action.
+const ADMIN_LINKABLE = ["draft", "needs_action", "in_review", "submitted"];
+const MEMBER_LINKABLE = ["draft", "needs_action"];
 
 // "Planned calendar date" card on a proposal's page: shows the linked date, explains and
 // resolves a date mismatch, shows why a link was removed, and lets the CCA pick a date.
 export function renderCalendarLink(slot, user, proposal, refresh) {
   const isMember = (user.committees || []).some((c) => c.id === proposal.committee_id);
   const canManage = user.role === "admin" || isMember;
-  const canLink = canManage && LINKABLE.includes(proposal.status);
+  const canLink = canManage && (user.role === "admin" ? ADMIN_LINKABLE : MEMBER_LINKABLE).includes(proposal.status);
   const linked = proposal.calendar_event_id != null;
 
   if (!linked && !proposal.calendar_link_notice && !canLink) {
@@ -46,12 +48,12 @@ export function renderCalendarLink(slot, user, proposal, refresh) {
           ? `<div class="blockout-warning">&#9888; ${escapeHtml(proposal.date_mismatch)}
                <div style="font-weight:400; margin-top:4px;">Fix it by using the calendar date, editing this proposal's date, or unlinking.</div>
                ${
-                 canManage
+                 canLink
                    ? `<div class="btn-row" style="margin-top:8px">
                         <button class="btn" style="width:auto; padding:6px 14px;" data-use-calendar-date>Use the calendar date</button>
                         <button class="btn btn-secondary" style="width:auto; padding:6px 14px;" data-unlink>Unlink</button>
                       </div>`
-                   : ""
+                   : `<div style="font-weight:400; margin-top:6px;">It's past the stage where you can change it. Ask an admin to fix the date.</div>`
                }
              </div>`
           : ""

@@ -27,7 +27,7 @@ from api.schemas import (
     CalendarFeedUrlOut,
 )
 from api.schemas import LinkableProposalOut, LinkedProposalOut
-from api.services.calendar_links import LINKABLE_STATUSES, unlink_event_proposals
+from api.services.calendar_links import LINKABLE_STATUSES, MEMBER_LINKABLE_STATUSES, unlink_event_proposals
 from bot.notifications import (
     notify_admins_calendar_link_broken,
     notify_admins_calendar_request,
@@ -387,7 +387,7 @@ def linkable_proposals(
         db.query(Proposal)
         .filter(
             Proposal.committee_id == event.committee_id,
-            Proposal.status.in_(LINKABLE_STATUSES),
+            Proposal.status.in_(LINKABLE_STATUSES if user.role == UserRole.admin else MEMBER_LINKABLE_STATUSES),
         )
         .order_by(Proposal.id.desc())
         .all()

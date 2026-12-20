@@ -172,6 +172,9 @@ proposals, can still fall on the same *day*.
   on the Calendar tab ("Link a proposal"). It is one link, stored as
   `proposals.calendar_event_id` (unique), so both screens always agree. Linking sets the
   proposal's event date to the planned date.
+- Because linking sets the proposal's event date, members can link or unlink only while
+  the proposal is a draft or needs action (when they can edit its date anyway). Admins
+  can at any open stage; once a proposal has finished the link is fixed.
 - The date picker lists only approved, upcoming dates that aren't already taken, and
   marks any that fall on another CCA's block-out.
 - If the proposal's own date and its linked date later differ (either was edited), the

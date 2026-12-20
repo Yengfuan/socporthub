@@ -229,7 +229,8 @@ def test_finished_proposals_cannot_be_linked(client, world):
     event = _date(client, world["block2"])
     pid = _proposal(client)
     _set_status(pid, ProposalStatus.finished)
-    assert _link(client, pid, event).status_code == 400
+    assert _link(client, pid, event).status_code == 403  # a member is past the stage where they may change it
+    assert _link(client, pid, event, telegram_id=ADMIN).status_code == 400  # and it's closed to admins too
     assert client.get(f"/api/proposals/{pid}/linkable-dates", headers=auth_header(USER_A)).json() == []
 
 
@@ -285,3 +286,46 @@ def test_deleting_a_proposal_unlinks_others_planned_on_the_entry_it_created(clie
     assert client.delete(f"/api/proposals/{creator}", headers=auth_header(ADMIN)).status_code == 204
     body = _get(client, other)
     assert body["calendar_event_id"] is None and "removed" in body["calendar_link_notice"]
+
+
+def test_members_cannot_change_the_planned_date_once_the_proposal_is_in_review(client, world):
+    event = _date(client, world["block2"])
+    other = _date(client, world["block2"], title="Another date", day=OTHER_DAY)
+    pid = _proposal(client)
+    _link(client, pid, event)
+    _set_status(pid, ProposalStatus.in_review)
+
+    # A member can't move it (that would change a date they can't edit), nor unlink it.
+    assert _link(client, pid, other).status_code == 403
+    assert client.delete(f"/api/proposals/{pid}/calendar-link", headers=auth_header(USER_A)).status_code == 403
+    assert client.get(f"/api/proposals/{pid}/linkable-dates", headers=auth_header(USER_A)).json() == []
+    body = _get(client, pid)
+    assert body["calendar_event_id"] == event and body["event_date"] == PLANNED  # nothing changed
+
+    # Admins still can, at any open stage.
+    offered = client.get(f"/api/proposals/{pid}/linkable-dates", headers=auth_header(ADMIN)).json()
+    assert sorted(d["title"] for d in offered) == ["Another date", "Hall Dinner"]
+    assert _link(client, pid, other, telegram_id=ADMIN).status_code == 200
+    assert client.delete(f"/api/proposals/{pid}/calendar-link", headers=auth_header(ADMIN)).status_code == 200
+
+
+def test_calendar_side_offers_members_only_editable_proposals_but_admins_all_open_ones(client, world):
+    event = _date(client, world["block2"])
+    draft = _proposal(client, title="Draft one")
+    in_review = _proposal(client, title="In review one")
+    _set_status(in_review, ProposalStatus.in_review)
+    member = client.get(f"/api/calendar/{event}/linkable-proposals", headers=auth_header(USER_A)).json()
+    admin = client.get(f"/api/calendar/{event}/linkable-proposals", headers=auth_header(ADMIN)).json()
+    assert [p["id"] for p in member] == [draft]
+    assert sorted(p["id"] for p in admin) == sorted([draft, in_review])
+
+
+def test_a_member_can_still_dismiss_a_leftover_notice_after_the_proposal_has_moved_on(client, world):
+    event = _date(client, world["block2"])
+    pid = _proposal(client, day=OTHER_DAY)
+    _link(client, pid, event)
+    client.patch(f"/api/proposals/{pid}", json={"event_date": OTHER_DAY}, headers=auth_header(USER_A))
+    _finish(client, pid)  # finished on another day: unlinked with a notice
+    assert _get(client, pid)["calendar_link_notice"]
+    cleared = client.delete(f"/api/proposals/{pid}/calendar-link", headers=auth_header(USER_A))
+    assert cleared.status_code == 200 and cleared.json()["calendar_link_notice"] is None
