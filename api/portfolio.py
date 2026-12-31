@@ -69,7 +69,5 @@ def admin_committee_filter(user: User):
     return or_(Committee.portfolio == target, and_(Committee.portfolio.is_(None), Committee.name.in_(WELFARE_COMMITTEE_NAMES)))
 
 
-def sends_confirmation_email(committee: Committee, category: ProposalCategory) -> bool:
-    return category == ProposalCategory.event or (
-        category == ProposalCategory.initiative and committee_portfolio(committee) == Portfolio.welfare
-    )
+def sends_confirmation_email(category: ProposalCategory) -> bool:
+    return category in (ProposalCategory.event, ProposalCategory.initiative)

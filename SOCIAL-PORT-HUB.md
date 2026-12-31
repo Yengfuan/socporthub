@@ -184,7 +184,7 @@ IDs in the admin env lists skip the queue and become admin and approved. Admin u
 |---|---|
 | Event date | event, initiative, pantry_cleaning |
 | Poster | event, initiative, welfare, merch |
-| Document link | event, merch |
+| Document link | event, initiative, merch |
 | Blast message | event, initiative, welfare |
 
 Social committees can use all seven categories; Welfare committees only `event` and `initiative`.
@@ -212,7 +212,7 @@ Tabs: **Proposals**, **Disposables**, **Borrowing**, **Users**. Proposals tab: s
 #### 4.3.2 Proposal management
 
 - Change status along the allowed transitions; every change writes a history row and notifies the submitter on Telegram (with the optional reason as a comment).
-- **Confirmation email** (events, plus Welfare initiatives): the admin previews and edits the draft; **Send & Submit** emails the submitter (to forward to the committee's RF contact), cc's the other committee members plus a configured address, strips links from the body, attaches the proposal PDF (exported from the linked Google Doc, or a signed link if too large) and moves the proposal to `submitted`. "Mark Submitted Without Email" skips the email.
+- **Confirmation email** (events and initiatives): the admin previews and edits the draft; **Send & Submit** emails the submitter (to forward to the committee's RF contact; for Social committees the template also addresses `SOCIAL_RF_EXTRA_EMAIL`), cc's the other committee members plus a configured address, strips links from the body, attaches the proposal PDF (exported from the linked Google Doc, or a signed link if too large) and moves the proposal to `submitted`. "Mark Submitted Without Email" skips the email.
 - Event announcement relay: a finished event's poster and blast message can be posted to one Telegram chat (`ANNOUNCEMENT_TELEGRAM_ID`).
 
 #### 4.3.3 Disposables
@@ -359,7 +359,7 @@ Bug reports
 
 **Direction:** Admin → submitter (sent through Resend from the configured verified sender).
 
-**Trigger:** the admin opens an `in_review` proposal of a type that uses the email workflow (events in either portfolio, and Welfare initiatives) and clicks **Send & Submit**.
+**Trigger:** the admin opens an `in_review` proposal of a type that uses the email workflow (events and initiatives) and clicks **Send & Submit**.
 
 1. The backend generates a draft from a template; the admin can edit subject and body.
 2. Resend sends to the submitter, with the other members of the committee and a configured address (`RESEND_CC_EMAIL`, or `WELFARE_RESEND_CC_EMAIL` for Welfare) in cc. Links are stripped from the subject and body.

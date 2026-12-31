@@ -50,7 +50,7 @@ const PORTFOLIO_CATEGORIES = {
   welfare: ["event", "initiative"],
 };
 const CATEGORY_REQUIRES_POSTER = ["event", "initiative", "welfare", "merch"];
-const CATEGORY_REQUIRES_DOC = ["event", "merch"];
+const CATEGORY_REQUIRES_DOC = ["event", "initiative", "merch"];
 const CATEGORY_REQUIRES_BLAST = ["event", "initiative", "welfare"];
 const CATEGORY_REQUIRES_EVENT_DATE = ["event", "initiative", "welfare", "pantry_cleaning"];
 const EXTERNAL_CCAS = ["BOP", "Tech Crew", "AnG", "BnC", "Devs", "Commotion", "PP", "PS"];
@@ -329,8 +329,7 @@ export async function renderProposalDetail(root, user, proposalId, navigate) {
   // just whoever submitted it (the server enforces the same rule).
   const isMember = (user.committees || []).some((c) => c.id === proposal.committee_id);
   const canEdit = isMember && ["draft", "needs_action"].includes(proposal.status);
-  const usesEmailWorkflow = proposal.category === "event" ||
-    (proposal.category === "initiative" && proposal.portfolio === "welfare");
+  const usesEmailWorkflow = ["event", "initiative"].includes(proposal.category);
   const nextStatus = proposal.status === "in_review" && !usesEmailWorkflow
     ? "finished"
     : NEXT_STATUS[proposal.status];
