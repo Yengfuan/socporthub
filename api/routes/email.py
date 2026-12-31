@@ -60,6 +60,10 @@ def _generated(proposal: Proposal) -> tuple[str, str]:
         )
     kind = proposal.category.value  # "event" or "initiative"
     subject = f"[{committee.name}] {kind.capitalize()} Proposal — {proposal.title}"
+    rf_recipients = [committee.rf_email]
+    extra_rf = get_settings().social_rf_extra_email
+    if extra_rf and committee_portfolio(committee) == Portfolio.social:
+        rf_recipients.append(extra_rf)
     lines = [
         f"Dear {proposal.submitter.display_name or proposal.submitter.email},",
         "",
@@ -86,7 +90,7 @@ def _generated(proposal: Proposal) -> tuple[str, str]:
         "",
         "-" * 72,
         "",
-        f"To: {committee.rf_email}",
+        f"To: {', '.join(dict.fromkeys(rf_recipients))}",
         f"CC: {', '.join(_committee_ccs(proposal))}",
         f"Subject: {subject}",
         "",

@@ -39,3 +39,4 @@ def test_initiative_cannot_skip_email_workflow(member):
     draft = member.get(f"/api/email/preview/{proposal['id']}", headers=auth_header(ADMIN)).json()
     assert "Initiative Proposal" in draft["subject"]
     assert "Your initiative proposal" in draft["body"]
+    assert "To: rf@example.com, karyne@nus.edu.sg" in draft["body"]
