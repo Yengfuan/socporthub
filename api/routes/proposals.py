@@ -212,7 +212,7 @@ def _validate_category_requirements(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "An event date is required for this category")
     if check_poster and category in (ProposalCategory.event, ProposalCategory.initiative, ProposalCategory.welfare, ProposalCategory.merch) and not has_poster:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A poster is required for this category")
-    if category in (ProposalCategory.event, ProposalCategory.merch) and not doc_link:
+    if category in (ProposalCategory.event, ProposalCategory.initiative, ProposalCategory.merch) and not doc_link:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A link or PDF URL is required for this category")
     if category in (ProposalCategory.event, ProposalCategory.initiative, ProposalCategory.welfare) and not blast_message:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A blast message is required for this category")
@@ -335,13 +335,11 @@ async def update_proposal(
         if (
             proposal.status == ProposalStatus.in_review
             and req.status == ProposalStatus.finished
-            and should_send_confirmation_email(
-                proposal.committee, proposal.category
-            )
+            and should_send_confirmation_email(proposal.category)
         ):
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
-                "Event proposals must be approved through the email workflow",
+                f"{proposal.category.value.capitalize()} proposals must be approved through the email workflow",
             )
         was_awaiting_review = proposal.status in (ProposalStatus.draft, ProposalStatus.needs_action)
         previous_status = proposal.status
@@ -426,9 +424,7 @@ async def update_proposal(
     # Approval has an external side effect (PDF export + email). Keep the status
     # change pending until that side effect succeeds, so a failed email does not
     # falsely tell the admin that the proposal was submitted.
-    sends_confirmation_email = req.status == ProposalStatus.submitted and req.send_email and should_send_confirmation_email(
-        proposal.committee, proposal.category
-    )
+    sends_confirmation_email = req.status == ProposalStatus.submitted and req.send_email and should_send_confirmation_email(proposal.category)
     if not sends_confirmation_email:
         db.commit()
         db.refresh(proposal)

@@ -45,7 +45,7 @@ def _proposal(db: Session, proposal_id: int, user: User) -> Proposal:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Proposal not found")
     if proposal.status != ProposalStatus.in_review:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email can only be prepared for an in-review proposal")
-    if not sends_confirmation_email(proposal.committee, proposal.category):
+    if not sends_confirmation_email(proposal.category):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Confirmation emails are not enabled for this proposal")
     return proposal
 
@@ -58,13 +58,14 @@ def _generated(proposal: Proposal) -> tuple[str, str]:
             status.HTTP_400_BAD_REQUEST,
             f"RF contact details have not been configured for {committee.name}",
         )
-    subject = f"[{committee.name}] Event Proposal — {proposal.title}"
+    kind = proposal.category.value  # "event" or "initiative"
+    subject = f"[{committee.name}] {kind.capitalize()} Proposal — {proposal.title}"
     lines = [
         f"Dear {proposal.submitter.display_name or proposal.submitter.email},",
         "",
-        f"Your event proposal for {proposal.title} for {committee.name} has been reviewed and submitted. Here is a summary:",
+        f"Your {kind} proposal for {proposal.title} for {committee.name} has been reviewed and submitted. Here is a summary:",
         "",
-        f"Event: {proposal.title}",
+        f"{kind.capitalize()}: {proposal.title}",
         f"Date: {proposal.event_date or 'Not set'}",
         f"Time: {proposal.event_time.strftime('%H:%M') if proposal.event_time else 'Not set'}",
         f"Description: {proposal.description or 'Not provided'}",
